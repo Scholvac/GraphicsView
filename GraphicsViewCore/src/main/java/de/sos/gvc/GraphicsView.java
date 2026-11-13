@@ -60,14 +60,14 @@ public class GraphicsView {
 	private static ScheduledExecutorService		DEFAULT_REPAINT_SCHEDULER = null;
 
 	/**
-	 * Listener to get notified if a view transform changes. 
+	 * Listener to get notified if a view transform changes.
 	 */
 	@FunctionalInterface
 	public interface IViewTransformListener {
 		public void onViewTransformChanged(IDrawContext context);
 	}
-	
-	
+
+
 	private GraphicsScene 						mScene;
 
 	private ParameterContext					mPropertyContext = null;
@@ -308,7 +308,7 @@ public class GraphicsView {
 	 * @return A copy of the (ordered) list of exception that occurred during the last rendering
 	 */
 	public List<Throwable> getRenderExceptions(){
-		return new ArrayList<Throwable>(mRenderExceptions);
+		return new ArrayList<>(mRenderExceptions);
 	}
 
 	private void triggerRTRepaint() {

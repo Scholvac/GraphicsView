@@ -26,8 +26,8 @@ import java.util.Map;
 import org.slf4j.Logger;
 
 import com.jogamp.opengl.GL;
-import com.jogamp.opengl.GLProfile;
 import com.jogamp.opengl.GL3;
+import com.jogamp.opengl.GLProfile;
 import com.jogamp.opengl.util.GLBuffers;
 import com.jogamp.opengl.util.awt.AWTGLReadBufferUtil;
 import com.jogamp.opengl.util.texture.Texture;

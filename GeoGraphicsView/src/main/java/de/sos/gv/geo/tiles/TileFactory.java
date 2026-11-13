@@ -14,7 +14,7 @@ import de.sos.gv.geo.tiles.cache.PriorityJobScheduler.IJob;
 import de.sos.gv.geo.tiles.impl.Utils;
 import de.sos.gvc.log.GVLog;
 
-public class TileFactory implements ITileFactory {
+public class TileFactory implements ITileFactory, AutoCloseable{
 
 	private static final Logger					LOG = GVLog.getLogger(TileInfo.class);
 
@@ -50,6 +50,11 @@ public class TileFactory implements ITileFactory {
 		mErrorImageSupplier = () -> errorImage;
 		mImageProvider = imgProvider;
 		mScheduler = new PriorityJobScheduler(threadName, threadCount, queueSize);
+	}
+
+	@Override
+	public void close() throws Exception {
+		mScheduler.close();
 	}
 
 	public void setZOrder(final float fixOrder) {
@@ -149,4 +154,8 @@ public class TileFactory implements ITileFactory {
 		@Override
 		public String getHash() { return getTile().getHash(); }
 	}
+
+
+
+
 }

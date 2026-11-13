@@ -1,85 +1,99 @@
 package de.sos.gv.geo.tiles.cache;
 
 import java.awt.image.BufferedImage;
-import java.util.LinkedList;
+import java.util.Iterator;
+import java.util.LinkedHashMap;
 import java.util.Map;
-import java.util.concurrent.ConcurrentHashMap;
+import java.util.Objects;
 import java.util.concurrent.Executor;
 
 import de.sos.gv.geo.tiles.ITileImageProvider;
 import de.sos.gv.geo.tiles.SizeUnit;
 import de.sos.gv.geo.tiles.TileInfo;
 
+/** Thread-safe FIFO cache. The wrapped provider must support concurrent loads. */
 public class MemoryCache implements ITileImageProvider {
 
-	static class CacheEntry {
-		final TileInfo info;
-		final BufferedImage image;
-		final int length; //assume BufferedImage.TYPE_INT_ARGB or ...TYPE_INT_RGB. Both are encoded with one int per pixel
+	private static final class CacheEntry {
+		private final BufferedImage mImage;
+		private final long mLength;
 
-		public CacheEntry(final TileInfo ti, final BufferedImage img) {
-			info = ti; image = img;
-			length = img.getWidth() * img.getHeight() * 4;
+		private CacheEntry(final BufferedImage image) {
+			mImage = image;
+			mLength = (long) image.getWidth() * image.getHeight() * 4;
 		}
 	}
-	private final Map<TileInfo, CacheEntry>		mCache = new ConcurrentHashMap<>();
-	private final LinkedList<CacheEntry>		mOrder = new LinkedList<>();
 
-	private ITileImageProvider 					mProvider;
-	private Executor 							mExecutor;
-	private long mMaxSize;
-	private int mCurrentSize;
+	private final Map<TileInfo, CacheEntry>	mCache = new LinkedHashMap<>();
+	private final ITileImageProvider			mProvider;
+	private long								mMaxSize;
+	private long								mCurrentSize;
 
-	public MemoryCache(final ITileImageProvider provider, final long size, final SizeUnit unit) {
+	public MemoryCache(final ITileImageProvider provider,
+			final long size, final SizeUnit unit) {
 		this(provider, size, unit, null);
 	}
-	public MemoryCache(final ITileImageProvider provider, final long size, final SizeUnit unit, final Executor executor) {
-		mProvider = provider;
-		mExecutor = executor;
+
+	/** The executor parameter is retained for compatibility; loading remains synchronous. */
+	public MemoryCache(final ITileImageProvider provider,
+			final long size, final SizeUnit unit, final Executor executor) {
+		mProvider = Objects.requireNonNull(provider, "provider");
 		setMaxmimumSize(size, unit);
 	}
 
-	public void setMaxmimumSize(final long size, final SizeUnit unit) {
-		mMaxSize = unit.toBytes(size);
+	public synchronized void setMaxmimumSize(final long size, final SizeUnit unit) {
+		mMaxSize = Math.max(0, Objects.requireNonNull(unit, "unit").toBytes(size));
+		enforceMaximumSize();
 	}
 
 	@Override
 	public BufferedImage load(final TileInfo info) {
-		CacheEntry ce = mCache.get(info);
-		if (ce == null) {
-			ce = loadImage(info);
-			mCache.put(info, ce);
+		Objects.requireNonNull(info, "info");
+
+		synchronized (this) {
+			final CacheEntry entry = mCache.get(info);
+			if (entry != null)
+				return entry.mImage;
 		}
-		return ce.image;
+
+		// Loading must not block access to other cached tiles.
+		final BufferedImage image = mProvider.load(info);
+		if (image == null)
+			return null;
+
+		final CacheEntry loaded = new CacheEntry(image);
+
+		synchronized (this) {
+			// Another thread may have loaded the same tile in the meantime.
+			final CacheEntry existing = mCache.get(info);
+			if (existing != null)
+				return existing.mImage;
+
+			// Oversized tiles are returned without evicting the entire cache.
+			if (loaded.mLength > mMaxSize)
+				return image;
+
+			mCache.put(info, loaded);
+			mCurrentSize += loaded.mLength;
+			enforceMaximumSize();
+		}
+
+		return image;
 	}
 
-	private CacheEntry loadImage(final TileInfo ti) {
-		final BufferedImage bimg = mProvider.load(ti);
-		final CacheEntry ce = new CacheEntry(ti, bimg);
-		mOrder.add(ce);
-		mCurrentSize += ce.length;
-		enforceMaximumSize();
-		return ce;
-	}
+	/** Called only while holding this instance's monitor. */
 	private void enforceMaximumSize() {
-		while(mCurrentSize > mMaxSize) {
-			//remove the oldest entry. The oldest entry is the first element of the treeset
-			if (!remove(mOrder.getFirst().info))
-				break;
+		final Iterator<CacheEntry> iterator = mCache.values().iterator();
+		while (mCurrentSize > mMaxSize && iterator.hasNext()) {
+			mCurrentSize -= iterator.next().mLength;
+			iterator.remove();
 		}
-	}
-	private synchronized boolean remove(final TileInfo info) {
-		final CacheEntry ce = mCache.remove(info);
-		if (ce != null) {
-			mOrder.removeFirstOccurrence(ce);
-			mCurrentSize -= ce.length;
-			return true;
-		}
-		return false;
-	}
-	@Override
-	public void free(final TileInfo info, final BufferedImage img) {
-		remove(info);
 	}
 
+	@Override
+	public synchronized void free(final TileInfo info, final BufferedImage image) {
+		final CacheEntry removed = mCache.remove(Objects.requireNonNull(info, "info"));
+		if (removed != null)
+			mCurrentSize -= removed.mLength;
+	}
 }

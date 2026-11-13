@@ -7,7 +7,7 @@ import java.util.concurrent.PriorityBlockingQueue;
 
 import de.sos.gv.geo.tiles.impl.Utils.SimpleThreadFactory;
 
-public class PriorityJobScheduler {
+public class PriorityJobScheduler implements AutoCloseable {
 
 	public interface IJob extends Runnable {
 		public long getCreationTime();
@@ -36,6 +36,12 @@ public class PriorityJobScheduler {
 		});
 	}
 
+	@Override
+	public void close() throws Exception {
+		clear();
+		stop();
+	}
+
 	public void scheduleJob(final IJob job) {
 		mPriorityQueue.add(job);
 	}
@@ -44,7 +50,8 @@ public class PriorityJobScheduler {
 	}
 	public void stop() {
 		mAlive = false;
-		mPriorityJobScheduler.shutdown();
+		mPriorityJobScheduler.shutdownNow();
+		mPriorityJobPoolExecutor.shutdown();
 	}
 
 	public void clear() {
