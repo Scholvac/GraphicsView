@@ -105,7 +105,7 @@ public class GraphicsView {
 	/**
 	 * Invalidates the view transform and will be registered to all properties that have an effect to the view transform
 	 */
-	private PropertyChangeListener				mTransformListener = evt -> mViewTransform = null;
+	private final PropertyChangeListener		mTransformListener;
 
 	/**
 	 * Listen to all properties that require a repaint (which are basically all :) )
@@ -117,6 +117,7 @@ public class GraphicsView {
 	 * Remember if the view transform matrix has been changed since the last call to {@link #notifyViewTransformListener()}
 	 */
 	private AtomicBoolean						mViewTransformDirty = new AtomicBoolean(true);
+	private IDrawContext						mDrawContext;
 	/**
 	 * Optional set of filters that are applied to all items before they are drawn
 	 */
@@ -136,21 +137,30 @@ public class GraphicsView {
 		public void notifyClean() {}
 	};
 
-	IDrawContext								mDrawContext = new IDrawContext() {
+	private static final class DrawContext implements IDrawContext{
+		DrawContext(final GraphicsView view, final AffineTransform transform, final Rectangle2D visibleSceneRect) {
+			mView = view;
+			mTransform = transform;
+			mVisibleSceneRect = visibleSceneRect;
+		}
+		private final GraphicsView 		mView;
+		private final AffineTransform 	mTransform;
+		private final Rectangle2D 		mVisibleSceneRect;
+
 		@Override
 		public GraphicsView getView() {
-			return GraphicsView.this;
+			return mView;
 		}
 		@Override
 		public AffineTransform getViewTransform() {
-			return GraphicsView.this.getViewTransform();
+			return mTransform;
 		}
 		@Override
 		public Rectangle2D getVisibleSceneRect() {
-			return GraphicsView.this.getVisibleSceneRect();
+			return mVisibleSceneRect;
 		}
-	};
 
+	}
 
 
 	public GraphicsView(final GraphicsScene scene) {
@@ -176,6 +186,7 @@ public class GraphicsView {
 		mRTWidth 	= mPropertyContext.getProperty(PROP_VIEW_WIDTH, 0);
 		mRTHeight 	= mPropertyContext.getProperty(PROP_VIEW_HEIGHT, 0);
 
+		mTransformListener = evt -> { synchronized (mViewTransformDirty) {mViewTransform = null;}};
 		mCenterX.addPropertyChangeListener(mTransformListener);
 		mCenterY.addPropertyChangeListener(mTransformListener);
 		mScaleX.addPropertyChangeListener(mTransformListener);
@@ -332,6 +343,8 @@ public class GraphicsView {
 		//check for changes
 		validateView();
 
+
+
 		RenderingHints oldHints = null;
 		if (mRenderHints != null) {
 			oldHints = g2d.getRenderingHints();
@@ -398,7 +411,9 @@ public class GraphicsView {
 				}
 	}
 	private void notifyViewTransformListener() {
-		if ( mViewTransformDirty.get()) {
+		if (mViewTransformDirty.getAndSet(false)) {
+			mDrawContext = new DrawContext(this, getViewTransform(), getVisibleSceneRect());
+
 			if (mViewTransformListener.isEmpty() == false)
 				for (final IViewTransformListener listener : mViewTransformListener)
 					try {
@@ -407,7 +422,6 @@ public class GraphicsView {
 						mRenderExceptions.add(e);
 						LOG.error("Failed to call ViewTransformListener on : " + listener + " Error: " + e.getMessage(), e);
 					}
-			mViewTransformDirty.set(false);
 		}
 	}
 	/** checks some properties and may invalidate the view matrix */
@@ -485,32 +499,36 @@ public class GraphicsView {
 	}
 
 	protected AffineTransform getViewTransform() {
-		if (mViewTransform == null) {
-			final AffineTransform t = new AffineTransform();
-			//add offset so 0.0, 0.0 would be in the center of the sceen
-			final double w2 = getImageWidth() / 2.0;
-			final double h2 = getImageHeight() / 2.0;
-			final double rdeg = mRotation.get();
-			final double r = Math.toRadians(-rdeg);
+		synchronized (mViewTransformDirty) {
+			if (mViewTransform == null) {
+				final AffineTransform t = new AffineTransform();
+				//add offset so 0.0, 0.0 would be in the center of the sceen
+				final double w2 = getImageWidth() / 2.0;
+				final double h2 = getImageHeight() / 2.0;
+				final double rdeg = mRotation.get();
+				final double r = Math.toRadians(-rdeg);
 
-			t.translate(-w2 * mScaleX.get(), h2 * mScaleY.get());
-			//now the view transform relative to the scene
-			t.translate(mCenterX.get(), -mCenterY.get());
-			t.scale(mScaleX.get(), -mScaleY.get());
-			t.translate(w2, h2);
-			t.rotate(r);
-			t.translate(-w2, -h2);
-			try {
-				mViewTransform = t.createInverse();
-			} catch (final Exception e) {
-				e.printStackTrace();
+				t.translate(-w2 * mScaleX.get(), h2 * mScaleY.get());
+				//now the view transform relative to the scene
+				t.translate(mCenterX.get(), -mCenterY.get());
+				t.scale(mScaleX.get(), -mScaleY.get());
+				t.translate(w2, h2);
+				t.rotate(r);
+				t.translate(-w2, -h2);
+				try {
+					mViewTransform = t.createInverse();
+				} catch (final Exception e) {
+					e.printStackTrace();
+				}
+				mViewTransformDirty.set(true);
 			}
-			mViewTransformDirty.set(true);
+			return mViewTransform;
 		}
-		return mViewTransform;
 	}
 	public void resetViewTransform() {
-		mViewTransform = null;
+		synchronized (mViewTransformDirty) {
+			mViewTransform = null;
+		}
 	}
 
 	public void setCenter(final double x, final double y) {
