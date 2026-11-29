@@ -14,6 +14,7 @@
 
 	<properties>
 		<jogl.version>2.6.0</jogl.version>
+		<jogamp.natives>natives-windows-amd64</jogamp.natives>
 		<slf4j.version>2.0.13</slf4j.version>
 	</properties>
 
@@ -43,12 +44,12 @@
 			<artifactId>jogl-all</artifactId>
 			<version>${jogl.version}</version>
 		</dependency>
-		<!-- JOGL natives for Windows amd64 -->
+		<!-- JOGL natives -->
 		<dependency>
 			<groupId>org.jogamp.jogl</groupId>
 			<artifactId>jogl-all</artifactId>
 			<version>${jogl.version}</version>
-			<classifier>natives-windows-amd64</classifier>
+			<classifier>${jogamp.natives}</classifier>
 		</dependency>
 
 		<!-- GlueGen runtime (required by JOGL) -->
@@ -57,12 +58,12 @@
 			<artifactId>gluegen-rt</artifactId>
 			<version>${jogl.version}</version>
 		</dependency>
-		<!-- GlueGen natives for Windows amd64 -->
+		<!-- GlueGen natives -->
 		<dependency>
 			<groupId>org.jogamp.gluegen</groupId>
 			<artifactId>gluegen-rt</artifactId>
 			<version>${jogl.version}</version>
-			<classifier>natives-windows-amd64</classifier>
+			<classifier>${jogamp.natives}</classifier>
 		</dependency>
 
 		<!-- Logging -->
@@ -87,12 +88,21 @@
 				<groupId>org.apache.maven.plugins</groupId>
 				<artifactId>maven-surefire-plugin</artifactId>
 				<version>3.0.0</version>
-				<configuration>
-					<systemPropertyVariables>
-						<java.awt.headless>false</java.awt.headless>
-					</systemPropertyVariables>
-				</configuration>
 			</plugin>
 		</plugins>
 	</build>
+	<profiles>
+		<profile>
+			<id>linux-amd64</id>
+			<activation>
+				<os>
+					<name>Linux</name>
+					<arch>amd64</arch>
+				</os>
+			</activation>
+			<properties>
+				<jogamp.natives>natives-linux-amd64</jogamp.natives>
+			</properties>
+		</profile>
+	</profiles>
 </project>

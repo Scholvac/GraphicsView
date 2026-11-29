@@ -87,10 +87,8 @@ public class ChainSingleCopyTest {
 		// Put 3 images to force 1 eviction
 		for (int i=0;i<3;i++){
 			final TileId id = new TileId(1,i,i,"s","png");
-			chain.getImage(id, CancellationToken.none()); // this would try to resolve, but we seed L1 directly for simplicity
 			l1.put(id, new TilePayload.Image(smallImg(0xFFFFFF - i)), CancellationToken.none()).get(1, TimeUnit.SECONDS);
 		}
-		chain.whenTrulyIdle().get(2, TimeUnit.SECONDS); // wait for any async eviction puts to finish
 		chain.whenBackgroundIdle().get(2, TimeUnit.SECONDS);
 		// Eviction should have moved one image to disk. We can't know which, but at least one should exist on disk.
 		int present = 0;
