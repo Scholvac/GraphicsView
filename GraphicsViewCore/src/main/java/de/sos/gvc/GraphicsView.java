@@ -60,14 +60,14 @@ public class GraphicsView {
 	private static ScheduledExecutorService		DEFAULT_REPAINT_SCHEDULER = null;
 
 	/**
-	 * Listener to get notified if a view transform changes. 
+	 * Listener to get notified if a view transform changes.
 	 */
 	@FunctionalInterface
 	public interface IViewTransformListener {
 		public void onViewTransformChanged(IDrawContext context);
 	}
-	
-	
+
+
 	private GraphicsScene 						mScene;
 
 	private ParameterContext					mPropertyContext = null;
@@ -86,6 +86,7 @@ public class GraphicsView {
 
 	private DoubleSummaryStatistics				mOverallStatitic = new DoubleSummaryStatistics();
 	private WindowStat							mWindowStatistic = new WindowStat(20);
+	private long								mFrameProfileStartNanos = -1L;
 
 	private final IRenderTarget					mRenderTarget;
 	/** Whether the GraphicsView shall trigger repaints, if a change in the scene or the view has been detected.
@@ -104,7 +105,7 @@ public class GraphicsView {
 	/**
 	 * Invalidates the view transform and will be registered to all properties that have an effect to the view transform
 	 */
-	private PropertyChangeListener				mTransformListener = evt -> mViewTransform = null;
+	private final PropertyChangeListener		mTransformListener;
 
 	/**
 	 * Listen to all properties that require a repaint (which are basically all :) )
@@ -116,6 +117,7 @@ public class GraphicsView {
 	 * Remember if the view transform matrix has been changed since the last call to {@link #notifyViewTransformListener()}
 	 */
 	private AtomicBoolean						mViewTransformDirty = new AtomicBoolean(true);
+	private IDrawContext						mDrawContext;
 	/**
 	 * Optional set of filters that are applied to all items before they are drawn
 	 */
@@ -135,21 +137,30 @@ public class GraphicsView {
 		public void notifyClean() {}
 	};
 
-	IDrawContext								mDrawContext = new IDrawContext() {
+	private static final class DrawContext implements IDrawContext{
+		DrawContext(final GraphicsView view, final AffineTransform transform, final Rectangle2D visibleSceneRect) {
+			mView = view;
+			mTransform = transform;
+			mVisibleSceneRect = visibleSceneRect;
+		}
+		private final GraphicsView 		mView;
+		private final AffineTransform 	mTransform;
+		private final Rectangle2D 		mVisibleSceneRect;
+
 		@Override
 		public GraphicsView getView() {
-			return GraphicsView.this;
+			return mView;
 		}
 		@Override
 		public AffineTransform getViewTransform() {
-			return GraphicsView.this.getViewTransform();
+			return mTransform;
 		}
 		@Override
 		public Rectangle2D getVisibleSceneRect() {
-			return GraphicsView.this.getVisibleSceneRect();
+			return mVisibleSceneRect;
 		}
-	};
 
+	}
 
 
 	public GraphicsView(final GraphicsScene scene) {
@@ -175,6 +186,7 @@ public class GraphicsView {
 		mRTWidth 	= mPropertyContext.getProperty(PROP_VIEW_WIDTH, 0);
 		mRTHeight 	= mPropertyContext.getProperty(PROP_VIEW_HEIGHT, 0);
 
+		mTransformListener = evt -> { synchronized (mViewTransformDirty) {mViewTransform = null;}};
 		mCenterX.addPropertyChangeListener(mTransformListener);
 		mCenterY.addPropertyChangeListener(mTransformListener);
 		mScaleX.addPropertyChangeListener(mTransformListener);
@@ -307,7 +319,7 @@ public class GraphicsView {
 	 * @return A copy of the (ordered) list of exception that occurred during the last rendering
 	 */
 	public List<Throwable> getRenderExceptions(){
-		return new ArrayList<Throwable>(mRenderExceptions);
+		return new ArrayList<>(mRenderExceptions);
 	}
 
 	private void triggerRTRepaint() {
@@ -315,14 +327,12 @@ public class GraphicsView {
 			mRenderTarget.requestRepaint();
 	}
 	public void doPaint(final Graphics2D g2d) {
-		final long profile_time_start = System.currentTimeMillis();
+		final long profileTimeStart = System.nanoTime();
 
 		internalPaint(g2d);
 
-		final long profile_time_end = System.currentTimeMillis();
-		final double profile_time_sec = (profile_time_end - profile_time_start) / 1000.0;
-		mOverallStatitic.accept(profile_time_sec);
-		mWindowStatistic.accept(profile_time_sec);
+		final long profileTimeEnd = System.nanoTime();
+		acceptPaintDuration((profileTimeEnd - profileTimeStart) / 1_000_000_000.0);
 	}
 	private synchronized void internalPaint(final Graphics2D g2d) {
 		// Reset dirty state before painting so updates occurring during the current
@@ -332,6 +342,8 @@ public class GraphicsView {
 		mRenderExceptions.clear();
 		//check for changes
 		validateView();
+
+
 
 		RenderingHints oldHints = null;
 		if (mRenderHints != null) {
@@ -399,7 +411,9 @@ public class GraphicsView {
 				}
 	}
 	private void notifyViewTransformListener() {
-		if ( mViewTransformDirty.get()) {
+		if (mViewTransformDirty.getAndSet(false)) {
+			mDrawContext = new DrawContext(this, getViewTransform(), getVisibleSceneRect());
+
 			if (mViewTransformListener.isEmpty() == false)
 				for (final IViewTransformListener listener : mViewTransformListener)
 					try {
@@ -408,7 +422,6 @@ public class GraphicsView {
 						mRenderExceptions.add(e);
 						LOG.error("Failed to call ViewTransformListener on : " + listener + " Error: " + e.getMessage(), e);
 					}
-			mViewTransformDirty.set(false);
 		}
 	}
 	/** checks some properties and may invalidate the view matrix */
@@ -417,6 +430,60 @@ public class GraphicsView {
 		mRTWidth.set(mRenderTarget.getWidth());
 		mRTHeight.set(mRenderTarget.getHeight());
 	}
+	/**
+	 * Begins a render frame for use by alternative (non-Java2D) render backends.
+	 * <p>
+	 * Resets dirty state, validates the view, notifies pre-paint listeners and
+	 * returns the sorted list of visible items. The caller <b>must</b> invoke
+	 * {@link #endFrame()} after rendering is complete.
+	 * </p>
+	 * <p><b>Note:</b> Pre-paint listeners receive {@code null} as their
+	 * {@link Graphics2D} argument.  Listeners that only use the
+	 * {@link IDrawContext} (such as the tile handler) work correctly;
+	 * listeners that draw on the Graphics2D must guard against {@code null}.</p>
+	 *
+	 * @return sorted list of visible items to render
+	 * @see #endFrame()
+	 */
+	public synchronized List<GraphicsItem> beginFrame() {
+		mFrameProfileStartNanos = System.nanoTime();
+		mScene.markClean();
+		markViewAsClean();
+		mRenderExceptions.clear();
+		validateView();
+		notifyViewTransformListener();
+		notifyPrePaintListener(null);
+
+		final Rectangle2D rect = getVisibleSceneRect();
+		final List<GraphicsItem> itemList = mScene.getItems(rect, mItemFilter);
+		itemList.sort(Comparator.comparing(GraphicsItem::getZOrder));
+		return itemList;
+	}
+
+	/**
+	 * Completes a render frame started by {@link #beginFrame()}.
+	 * <p>
+	 * Notifies post-paint listeners and schedules a follow-up repaint if the
+	 * scene became dirty during rendering.
+	 * </p>
+	 *
+	 * @see #beginFrame()
+	 */
+	public synchronized void endFrame() {
+		notifyPostPaintListener(null);
+		if (mScene.isDirty() && mRequestCounter.get() == mUpdateCounter.get())
+			markViewAsDirty();
+		if (mFrameProfileStartNanos >= 0L) {
+			acceptPaintDuration((System.nanoTime() - mFrameProfileStartNanos) / 1_000_000_000.0);
+			mFrameProfileStartNanos = -1L;
+		}
+	}
+
+	private void acceptPaintDuration(final double durationSeconds) {
+		mOverallStatitic.accept(durationSeconds);
+		mWindowStatistic.accept(durationSeconds);
+	}
+
 	/**
 	 * Requests the GraphicsView to repaint it's content.
 	 *
@@ -432,32 +499,36 @@ public class GraphicsView {
 	}
 
 	protected AffineTransform getViewTransform() {
-		if (mViewTransform == null) {
-			final AffineTransform t = new AffineTransform();
-			//add offset so 0.0, 0.0 would be in the center of the sceen
-			final double w2 = getImageWidth() / 2.0;
-			final double h2 = getImageHeight() / 2.0;
-			final double rdeg = mRotation.get();
-			final double r = Math.toRadians(-rdeg);
+		synchronized (mViewTransformDirty) {
+			if (mViewTransform == null) {
+				final AffineTransform t = new AffineTransform();
+				//add offset so 0.0, 0.0 would be in the center of the sceen
+				final double w2 = getImageWidth() / 2.0;
+				final double h2 = getImageHeight() / 2.0;
+				final double rdeg = mRotation.get();
+				final double r = Math.toRadians(-rdeg);
 
-			t.translate(-w2 * mScaleX.get(), h2 * mScaleY.get());
-			//now the view transform relative to the scene
-			t.translate(mCenterX.get(), -mCenterY.get());
-			t.scale(mScaleX.get(), -mScaleY.get());
-			t.translate(w2, h2);
-			t.rotate(r);
-			t.translate(-w2, -h2);
-			try {
-				mViewTransform = t.createInverse();
-			} catch (final Exception e) {
-				e.printStackTrace();
+				t.translate(-w2 * mScaleX.get(), h2 * mScaleY.get());
+				//now the view transform relative to the scene
+				t.translate(mCenterX.get(), -mCenterY.get());
+				t.scale(mScaleX.get(), -mScaleY.get());
+				t.translate(w2, h2);
+				t.rotate(r);
+				t.translate(-w2, -h2);
+				try {
+					mViewTransform = t.createInverse();
+				} catch (final Exception e) {
+					e.printStackTrace();
+				}
+				mViewTransformDirty.set(true);
 			}
-			mViewTransformDirty.set(true);
+			return mViewTransform;
 		}
-		return mViewTransform;
 	}
 	public void resetViewTransform() {
-		mViewTransform = null;
+		synchronized (mViewTransformDirty) {
+			mViewTransform = null;
+		}
 	}
 
 	public void setCenter(final double x, final double y) {

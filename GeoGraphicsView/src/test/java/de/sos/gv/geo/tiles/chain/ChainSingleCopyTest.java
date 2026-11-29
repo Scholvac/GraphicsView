@@ -1,7 +1,6 @@
 package de.sos.gv.geo.tiles.chain;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.awt.Color;
@@ -48,7 +47,7 @@ public class ChainSingleCopyTest {
 	}
 
 	@Test
-	public void moveFromDiskToL1RemovesFromDisk() throws Exception {
+	public void promotionFromDiskToL1KeepsDiskWarm() throws Exception {
 		final Path tmp = Files.createTempDirectory("disk");
 		final StageMemoryImage l1 = new StageMemoryImage(4*4*4*10);
 		final SlowSourceDisk disk = new SlowSourceDisk(tmp, 10_000_000);
@@ -61,12 +60,12 @@ public class ChainSingleCopyTest {
 		tr.encodePng(new TilePayload.Image(smallImg(0x112233)), CancellationToken.none())
 		.thenCompose(enc -> disk.put(id, enc, CancellationToken.none())).get(2, TimeUnit.SECONDS);
 
-		// First call: fetch from disk and MOVE to L1
+		// First call: fetch from disk and warm L1 while keeping disk populated
 		chain.getImage(id, CancellationToken.none()).get(2, TimeUnit.SECONDS);
 
-		// Disk should be empty for this key afterwards
+		// Disk should still keep a copy after promotion
 		final Optional<TilePayload> after = disk.get(id, CancellationToken.none()).get(1, TimeUnit.SECONDS);
-		assertFalse(after.isPresent(), "Disk must not keep a copy after promotion");
+		assertTrue(after.isPresent(), "Disk should keep a copy after promotion");
 
 		// Second call: must hit L1 directly (no disk read increment)
 		final int before = disk.reads.get();
@@ -88,10 +87,8 @@ public class ChainSingleCopyTest {
 		// Put 3 images to force 1 eviction
 		for (int i=0;i<3;i++){
 			final TileId id = new TileId(1,i,i,"s","png");
-			chain.getImage(id, CancellationToken.none()); // this would try to resolve, but we seed L1 directly for simplicity
 			l1.put(id, new TilePayload.Image(smallImg(0xFFFFFF - i)), CancellationToken.none()).get(1, TimeUnit.SECONDS);
 		}
-		chain.whenTrulyIdle().get(2, TimeUnit.SECONDS); // wait for any async eviction puts to finish
 		chain.whenBackgroundIdle().get(2, TimeUnit.SECONDS);
 		// Eviction should have moved one image to disk. We can't know which, but at least one should exist on disk.
 		int present = 0;

@@ -1,5 +1,6 @@
 package de.sos.gv.geo.tiles.chain;
 
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
@@ -18,8 +19,30 @@ public class Cancellation {
 	/** Read-side token. Passed into every async operation; polled to detect abort requests. */
 	public static  final class CancellationToken {
 		private final AtomicBoolean cancelled = new AtomicBoolean(false);
+		private final CopyOnWriteArrayList<Runnable> listeners = new CopyOnWriteArrayList<Runnable>();
 		public boolean isCancelled(){ return cancelled.get(); }
-		void cancel(){ cancelled.set(true); }
+		public Runnable onCancel(final Runnable listener) {
+			if (listener == null)
+				return () -> {};
+			if (isCancelled()) {
+				listener.run();
+				return () -> {};
+			}
+			listeners.add(listener);
+			if (isCancelled() && listeners.remove(listener))
+				listener.run();
+			return () -> listeners.remove(listener);
+		}
+		void cancel(){
+			if (cancelled.compareAndSet(false, true)) {
+				for (final Runnable listener : listeners) {
+					try {
+						listener.run();
+					} catch (final Exception ignored) {}
+				}
+				listeners.clear();
+			}
+		}
 		public static CancellationToken none(){ return new CancellationToken(); }
 	}
 	/** Write-side handle. Create one per request, call {@link #cancel()} to abort it. */

@@ -187,7 +187,7 @@ public class TileChain {
 		return perCaller;
 	}
 
-	// Single-copy policy: after resolving from stage i, MOVE it to the highest accepting stage (index t)
+	// Write-through policy: after resolving from stage i, COPY it into all faster writable stages.
 	private CompletableFuture<TilePayload.Image> resolveSingleCopy(final TileId id, final CancellationToken ct){
 		// Step 1: search stages in order
 		CompletableFuture<LocatedPayload> cursor = CompletableFuture.completedFuture(new LocatedPayload(-1, null));
@@ -207,41 +207,48 @@ public class TileChain {
 			});
 		}
 
-		// Step 2: if found at i with payload P, move to highest accepting stage
+		// Step 2: if found at i with payload P, warm all faster writable stages.
 		return cursor.thenCompose((Function<LocatedPayload, CompletableFuture<Image>>) loc -> {
 			if (ct!=null && ct.isCancelled())
 				return cancelled();
 			if (loc.payload == null)
 				return failed(new NoSuchElementException("Tile not found"));
 
-			// Determine target
-			final int target = highestAcceptingIndex(loc.payload.kind());
-			// Decode to Image if needed for target access
-			CompletableFuture<TilePayload.Image> imgFuture;
-			if (loc.payload.kind()==TilePayload.Kind.IMAGE)
-				imgFuture = CompletableFuture.completedFuture((TilePayload.Image)loc.payload);
-			else
-				imgFuture = mTranscoder.decode((TilePayload.Encoded)loc.payload, ct);
-
-			// After we have an image, move to target if it accepts IMAGE, else if target only accepts ENCODED, re-encode
-			return imgFuture.thenCompose((Function<Image, CompletableFuture<Image>>) img -> {
-				final TileStage targetStage = mStages.get(target);
-				CompletableFuture<Void> move;
-				if (targetStage.accepts().contains(TilePayload.Kind.IMAGE))
-					move = targetStage.put(id, img, ct).thenCompose(v -> mStages.get(loc.index).invalidate(id));
-				else
-					// re-encode PNG and move bytes
-					move = mTranscoder.encodePng(img, ct).thenCompose((Function<Encoded, CompletableFuture<Void>>) enc -> mStages.get(target).put(id, enc, ct).thenCompose(v -> mStages.get(loc.index).invalidate(id)));
-				return move.thenApply(v -> img);
-			});
+			final CompletableFuture<TilePayload.Image> imgFuture = materializeImage(loc.payload, ct);
+			return imgFuture.thenCompose((Function<Image, CompletableFuture<Image>>) img ->
+				populateFasterStages(id, loc.index, loc.payload, img, ct).thenApply(v -> img));
 		});
 	}
 
-	private int highestAcceptingIndex(final TilePayload.Kind kind){
-		for (int i=0;i<mStages.size();i++)
-			if (mStages.get(i).accepts().contains(kind) || (kind==TilePayload.Kind.ENCODED && mStages.get(i).accepts().contains(TilePayload.Kind.IMAGE)))
-				return i;
-		return mStages.size()-1; // fallback
+	private CompletableFuture<TilePayload.Image> materializeImage(final TilePayload payload, final CancellationToken ct) {
+		if (payload.kind() == TilePayload.Kind.IMAGE)
+			return CompletableFuture.completedFuture((TilePayload.Image) payload);
+		return mTranscoder.decode((TilePayload.Encoded) payload, ct);
+	}
+
+	private CompletableFuture<TilePayload.Encoded> materializeEncoded(final TilePayload payload, final TilePayload.Image image, final CancellationToken ct) {
+		if (payload.kind() == TilePayload.Kind.ENCODED)
+			return CompletableFuture.completedFuture((TilePayload.Encoded) payload);
+		return mTranscoder.encodePng(image, ct);
+	}
+
+	private CompletableFuture<Void> populateFasterStages(final TileId id, final int sourceIndex,
+			final TilePayload payload, final TilePayload.Image image, final CancellationToken ct) {
+		CompletableFuture<TilePayload.Encoded> encodedFuture = null;
+		CompletableFuture<Void> writes = CompletableFuture.completedFuture(null);
+
+		for (int i = 0; i < sourceIndex; i++) {
+			final TileStage stage = mStages.get(i);
+			if (stage.accepts().contains(TilePayload.Kind.IMAGE)) {
+				writes = writes.thenCompose(v -> stage.put(id, image, ct));
+			} else if (stage.accepts().contains(TilePayload.Kind.ENCODED)) {
+				if (encodedFuture == null)
+					encodedFuture = materializeEncoded(payload, image, ct);
+				final CompletableFuture<TilePayload.Encoded> cachedEncodedFuture = encodedFuture;
+				writes = writes.thenCompose(v -> cachedEncodedFuture.thenCompose(enc -> stage.put(id, enc, ct)));
+			}
+		}
+		return writes;
 	}
 
 	private static final class LocatedPayload {

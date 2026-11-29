@@ -114,6 +114,7 @@ public class MovingItemsExampleWithOSMBackground {
 		// GraphicsScene scene = new GraphicsScene(new QuadTreeStorage());
 		final GraphicsScene scene = new GraphicsScene(new ListStorage());
 		final GraphicsView view = new GraphicsView(scene);
+		view.setMaximumFPS(60);
 
 		// Standard Handler
 		view.addHandler(new MouseDelegateHandler());

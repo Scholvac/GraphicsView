@@ -28,9 +28,13 @@ public abstract class ImageRenderTarget<ImageType extends Image> implements IRen
 	 *
 	 */
 	private class ImagePanel extends JPanel {
+		public ImagePanel() {
+			setDoubleBuffered(true);
+		}
 		@Override
 		protected void paintComponent(final Graphics g) {
 			super.paintComponent(g);
+
 			synchronized (mSyncObject) {
 				final Image img = getImage();
 				if (img != null)
@@ -53,7 +57,7 @@ public abstract class ImageRenderTarget<ImageType extends Image> implements IRen
 		public void postRender(final Image renderTarget) { }
 	}
 
-	private final Boolean		mSyncObject = true;//object used to synchronize the image panel and the draw method
+	private final Object 		mSyncObject = new Object();//object used to synchronize the image panel and the draw method
 	private GraphicsView		mView;
 	private int 				mImageType;
 	private int 				mWidth = 1;
@@ -226,7 +230,7 @@ public abstract class ImageRenderTarget<ImageType extends Image> implements IRen
 		protected BufferedImage createNewImage(final int width, final int height, final int type) {
 			final int w = Math.max(1, width), h = Math.max(1, height); //ensure that we have a valid image size
 			final int t = type > 0 ? type : BufferedImage.TYPE_INT_RGB;
-			final BufferedImage img = new BufferedImage(w, h, t); 
+			final BufferedImage img = new BufferedImage(w, h, t);
 			img.setAccelerationPriority(1);
 			return img;
 		}

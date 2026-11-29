@@ -3,6 +3,7 @@ package de.sos.gv.geo.tiles.chain;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.net.HttpURLConnection;
 import java.net.SocketTimeoutException;
 import java.net.URL;
 import java.net.URLConnection;
@@ -11,6 +12,7 @@ import java.util.Optional;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executor;
+import java.util.concurrent.atomic.AtomicReference;
 
 import de.sos.gv.geo.tiles.chain.Cancellation.CancellationToken;
 
@@ -116,14 +118,31 @@ public class StageWeb implements TileStage {
 
 	private DownloadResult readOnce(final URL url, final CancellationToken ct) throws IOException {
 		final URLConnection connection = url.openConnection();
+		final HttpURLConnection httpConnection = connection instanceof HttpURLConnection ? (HttpURLConnection) connection : null;
+		final AtomicReference<InputStream> inputRef = new AtomicReference<InputStream>();
+		final Runnable unregisterCancellation = ct != null
+				? ct.onCancel(() -> {
+					safeClose(inputRef.get());
+					if (httpConnection != null)
+						httpConnection.disconnect();
+				})
+				: () -> {};
 		connection.setConnectTimeout(connectTimeoutMs);
 		connection.setReadTimeout(readTimeoutMs);
 		connection.setRequestProperty("User-Agent", userAgent);
-		final InputStream in = connection.getInputStream();
 		try {
+			if (ct != null && ct.isCancelled())
+				throw new CancellationException();
+			final InputStream in = connection.getInputStream();
+			inputRef.set(in);
+			if (ct != null && ct.isCancelled())
+				throw new CancellationException();
 			return new DownloadResult(readAllBytesCancelable(in, ct), connection.getContentType());
 		} finally {
-			safeClose(in);
+			unregisterCancellation.run();
+			safeClose(inputRef.get());
+			if (httpConnection != null)
+				httpConnection.disconnect();
 		}
 	}
 

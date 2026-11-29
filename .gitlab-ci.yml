@@ -8,23 +8,50 @@ include:
   #- template: Jobs/SAST.gitlab-ci.yml
 
 variables:
-  MAVEN_OPTS: "-Dhttps.protocols=TLSv1.2 -Dmaven.repo.local=$CI_PROJECT_DIR/.m2/repository -Dorg.slf4j.simpleLogger.log.org.apache.maven.cli.transfer.Slf4jMavenTransferListener=WARN -Dorg.slf4j.simpleLogger.showDateTime=true -Djava.awt.headless=true"
-  MAVEN_CLI_OPTS: "--batch-mode --errors --fail-at-end --show-version -DinstallAtEnd=true -DdeployAtEnd=true"
-  MAVEN_IMAGE_JDK8: "maven:3.9.0-eclipse-temurin-8"
+  MAVEN_OPTS: "-Dhttps.protocols=TLSv1.2 -Dmaven.repo.local=$CI_PROJECT_DIR/.m2/repository -Dorg.slf4j.simpleLogger.log.org.apache.maven.cli.transfer.Slf4jMavenTransferListener=WARN -Dorg.slf4j.simpleLogger.showDateTime=true"
+  MAVEN_CLI_OPTS: "--batch-mode --errors --fail-at-end --show-version -DinstallAtEnd=true -DdeployAtEnd=true -Djava.awt.headless=true"
+  LIBGL_ALWAYS_SOFTWARE: "true"
+  MAVEN_IMAGE_JDK8: "$CI_REGISTRY_IMAGE/ci:jdk8-gl-1"
   MAVEN_IMAGE_JDK21: "maven:3.9.9-eclipse-temurin-21-alpine"
   SONAR_USER_HOME: "${CI_PROJECT_DIR}/.sonar"  # Defines the location of the analysis task cache
   GIT_DEPTH: "0"  # Tells git to fetch all the branches of the project, required by the analysis task
 
 cache:
   key: "$CI_JOB_NAME"
+  when: always
   paths:
     - .m2/repository
+
+build:ci-image:
+  stage: .pre
+  image:
+    name: moby/buildkit:rootless
+    entrypoint: [""]
+  cache: []
+  variables:
+    BUILDKITD_FLAGS: "--oci-worker-no-process-sandbox"
+  rules:
+    - if: '$CI_COMMIT_BRANCH && $REBUILD_CI_IMAGE == "true"'
+    - if: '$CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH && $CI_COMMIT_BEFORE_SHA == "0000000000000000000000000000000000000000"'
+      changes:
+        compare_to: 'refs/heads/$CI_DEFAULT_BRANCH'
+        paths: [Dockerfile]
+    - if: '$CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH && $CI_COMMIT_BEFORE_SHA != "0000000000000000000000000000000000000000"'
+      changes: [Dockerfile]
+  script:
+    - mkdir -p ~/.docker
+    - printf '{"auths":{"%s":{"username":"%s","password":"%s"}}}' "$CI_REGISTRY" "$CI_REGISTRY_USER" "$CI_REGISTRY_PASSWORD" > ~/.docker/config.json
+    - >-
+      buildctl-daemonless.sh build --frontend dockerfile.v0
+      --local context=. --local dockerfile=.
+      --output "type=image,name=$MAVEN_IMAGE_JDK8,push=true"
 
 # Template for verification jobs
 .verify: &verify
   stage: test
   script:
-    - 'mvn $MAVEN_CLI_OPTS clean org.jacoco:jacoco-maven-plugin:prepare-agent test jacoco:report'
+    - xvfb-run -a glxinfo -B
+    - 'xvfb-run -a mvn -T 2 $MAVEN_CLI_OPTS clean org.jacoco:jacoco-maven-plugin:prepare-agent test jacoco:report'
   artifacts:
     when: always
     reports:
@@ -49,7 +76,7 @@ deploy:jdk8.tag:
      - export TAG_VERSION=$(echo $CI_COMMIT_TAG | sed 's/^v//')
      - mvn versions:set -DnewVersion=$TAG_VERSION
      - mvn versions:commit
-     - 'mvn $MAVEN_CLI_OPTS -Pgitlab deploy -s ci_settings.xml'
+     - 'xvfb-run -a mvn $MAVEN_CLI_OPTS -Pgitlab deploy -s ci_settings.xml'
    only:
      - tags
 
@@ -60,7 +87,7 @@ deploy-snapshot:
   script:
     - mvn versions:set -DnewVersion="2.2.0-SNAPSHOT"
     - mvn versions:commit
-    - 'mvn $MAVEN_CLI_OPTS -Pgitlab deploy -s ci_settings.xml'
+    - 'xvfb-run -a mvn $MAVEN_CLI_OPTS -Pgitlab deploy -s ci_settings.xml'
   only:
     - develop-2.2
 
