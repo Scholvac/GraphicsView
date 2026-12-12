@@ -71,7 +71,8 @@ verify:jdk21-web:
   image: $MAVEN_IMAGE_JDK21
   stage: test
   script:
-    - apk add --no-cache chromium font-noto   # found through the PATH (ChromiumLocator)
+    # chromium is found through the PATH (ChromiumLocator); Alpine ships SwiftShader (WebGL without GPU) separately
+    - apk add --no-cache chromium chromium-swiftshader font-noto
     - 'mvn $MAVEN_CLI_OPTS install -pl GraphicsViewWeb -am -DskipTests'
     - 'mvn $MAVEN_CLI_OPTS org.jacoco:jacoco-maven-plugin:prepare-agent verify jacoco:report -pl GraphicsViewWeb'
   artifacts:
