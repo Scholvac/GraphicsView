@@ -40,6 +40,15 @@ The focus is on decoupling from the graphics scene, in which all objects are def
 
 * **No dependencies** : plain java and java2D is used 
 
+## Features added by GraphicsViewWeb (optional, Java 21)
+* **Web Content as Items** : arbitrary web visualizations (HTML, Canvas, WebGL, MapLibre, OpenLayers, deck.gl, ...) become ordinary items of the scene - between native items, transformed by the same view
+* **Headless** : rendered off screen by a headless Chromium; no browser window, no X11 / Wayland / Xvfb required
+* **Synchronized Viewport** : web layers follow pan, zoom and rotation of the view frame exact
+* **Bidirectional Communication** : events, state and asynchronous calls between Java and JavaScript
+* **Interaction** : mouse, wheel and keyboard input forwarded to the pages, transparent areas pass input through
+* **Java2D and OpenGL** : works with every render target, including GraphicsViewGL
+* see [GraphicsViewWeb/README.md](GraphicsViewWeb/README.md)
+
 # Examples
 
 ## Source Code Examples
@@ -68,6 +77,14 @@ The focus is on decoupling from the graphics scene, in which all objects are def
 * RotateViewExample.java: 
 	* Demonstrate how to rotate the view
 	* ![Overview](doc/images/RotateView.png "RotateView")
+* WindOverlayExample.java (GraphicsViewWeb):
+	* Animated web wind visualization between native items, data streamed from Java to JavaScript
+	* ![Overview](doc/images/WebWindOverlay.png "WindOverlayExample")
+* WebPanelExample.java (GraphicsViewWeb):
+	* HTML cards as children of native items and an interactive web dashboard
+	* ![Overview](doc/images/WebPanels.png "WebPanelExample")
+* MapLibreBasemapExample.java, OpenLayersAndDeckExample.java (GraphicsViewWeb):
+	* Web map libraries as layers of a GraphicsView scene
 	
 # Similar Projects 
 The following projects have some kind of similar objectives but none of them could fullfill all requirements. However all of them have been used as inspiration. 

@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<!--
+  MapLibre GL JS basemap, synchronised with GraphicsView.
+  Java -> JS : bridge.setState("style", <style JSON or URL>), bridge.call("showRoute", bool)
+  JS -> Java : "feature" {name, layer} under the mouse (InteractionMode.HOVER)
+-->
+<html>
+<head>
+<meta charset="utf-8">
+<style>
+	html, body { margin: 0; height: 100%; overflow: hidden; background: transparent; }
+	#map { position: absolute; inset: 0; }
+</style>
+</head>
+<body>
+<div id="map"></div>
+<script src="/gvw/adapters.js"></script>
+<script type="module">
+import * as maplibregl from 'https://cdn.jsdelivr.net/npm/maplibre-gl@6/dist/maplibre-gl.mjs';
+
+let map = null;
+gvw.on('style', style => {
+	if (map) { map.setStyle(style); return; }
+	map = new maplibregl.Map({ container: 'map', style: style, attributionControl: { compact: true },
+		center: [0, 0], zoom: 1, fadeDuration: 0 });
+	map.on('error', e => console.error('maplibre:', e.error && e.error.message));
+	map.on('load', () => {
+		gvw.adapters.maplibre(map);     // GraphicsView controls the camera
+		addRoute();
+		gvw.ready();
+	});
+	map.on('mousemove', e => {
+		const f = map.queryRenderedFeatures(e.point)[0];
+		const p = f ? f.properties : null;
+		gvw.emit('feature', f ? { layer: f.layer.id, name: p.name || p.NAME || p.ADMIN || p.name_en || '' } : null);
+		gvw.setCursor(f ? 'pointer' : 'default');
+	});
+});
+
+function addRoute() {
+	if (map.getSource('route')) return;
+	map.addSource('route', { type: 'geojson', data: { type: 'Feature', geometry: { type: 'LineString',
+		coordinates: [[8.58, 53.54], [7.0, 54.6], [4.0, 55.8], [1.5, 57.2], [-2.09, 57.15]] } } });
+	map.addLayer({ id: 'route', type: 'line', source: 'route',
+		paint: { 'line-color': '#e4572e', 'line-width': 4, 'line-dasharray': [2, 1] } });
+}
+
+gvw.expose('showRoute', on => map.setLayoutProperty('route', 'visibility', on ? 'visible' : 'none'));
+</script>
+</body>
+</html>

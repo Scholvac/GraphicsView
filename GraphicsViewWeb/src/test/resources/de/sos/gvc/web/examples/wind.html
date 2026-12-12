@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<!--
+  Animated wind / flow visualisation (particle traces) for GraphicsViewWeb.
+  - wind field: grid sent from Java   bridge.setState("wind", {lon0, lat0, dlon, dlat, nx, ny, u: [...], v: [...]})
+  - settings:   bridge.setState("settings", {count, maxAge, speed, fade, lineWidth})
+  - probe:      emits "probe" {lon, lat, u, v} for the position under the mouse (InteractionMode.HOVER)
+  The page is transparent: only the particle traces cover the native GraphicsView scene.
+-->
+<html>
+<head>
+<meta charset="utf-8">
+<style>
+	html, body { margin: 0; height: 100%; overflow: hidden; background: transparent; }
+	canvas { position: absolute; left: 0; top: 0; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<script src="/gvw/adapters.js"></script>
+<script>
+'use strict';
+const R = 6378137, DEG = 180 / Math.PI;
+const settings = { count: 5000, maxAge: 90, speed: 0.22, fade: 0.94, lineWidth: 1.3 };
+const PALETTE = ['#3288bd', '#66c2a5', '#abdda4', '#e6f598', '#fee08b', '#fdae61', '#f46d43', '#d53e4f'];
+const MAX_SPEED = 25; // m/s mapped to the last colour
+
+const canvas = document.getElementById('c');
+const ctx = canvas.getContext('2d');
+const TRAIL = 12;              // positions kept per particle
+const ALPHA_STEPS = 6;         // trail segments are grouped into this many alpha levels
+let vp = null, field = null, particles = [];
+
+gvw.on('wind', f => { field = f; if (!particles.length) reset(); });
+gvw.on('settings', s => { Object.assign(settings, s); reset(); });
+
+function sample(x, y) {
+	if (!field) return null;
+	const lon = x / R * DEG, lat = (2 * Math.atan(Math.exp(y / R)) - Math.PI / 2) * DEG;
+	const fi = (lon - field.lon0) / field.dlon, fj = (lat - field.lat0) / field.dlat;
+	if (!(fi >= 0 && fj >= 0 && fi < field.nx - 1 && fj < field.ny - 1)) return null;
+	const i = Math.floor(fi), j = Math.floor(fj), tx = fi - i, ty = fj - j, nx = field.nx;
+	const k = j * nx + i;
+	const bl = (a) => (a[k] * (1 - tx) + a[k + 1] * tx) * (1 - ty) + (a[k + nx] * (1 - tx) + a[k + nx + 1] * tx) * ty;
+	return { lon, lat, u: bl(field.u), v: bl(field.v) };
+}
+
+/** A particle keeps its last TRAIL positions (scene coordinates) in a ring buffer. */
+function spawn(p) {
+	const e = vp.extent;
+	const x = e[0] + Math.random() * (e[2] - e[0]), y = e[1] + Math.random() * (e[3] - e[1]);
+	p.xs = new Float64Array(TRAIL).fill(x);
+	p.ys = new Float64Array(TRAIL).fill(y);
+	p.head = 0; p.n = 1; p.speed = 0;
+	p.age = Math.floor(Math.random() * settings.maxAge);
+	return p;
+}
+
+function reset() {
+	if (!vp) return;
+	particles = Array.from({ length: settings.count }, () => spawn({}));
+}
+
+gvw.onViewport(next => {
+	const w = Math.round(next.width * next.dpr), h = Math.round(next.height * next.dpr);
+	if (canvas.width !== w || canvas.height !== h) {
+		canvas.width = w; canvas.height = h;
+		canvas.style.width = next.width + 'px'; canvas.style.height = next.height + 'px';
+	}
+	vp = next;
+	if (!particles.length) reset();
+	draw(); // synchronously: this frame belongs to the new viewport (trails live in scene coordinates)
+});
+
+function advect() {
+	const e = vp.extent, k = settings.speed * vp.resolution; // 1 m/s -> 'speed' px per frame at any zoom
+	for (const p of particles) {
+		const x = p.xs[p.head], y = p.ys[p.head];
+		const s = sample(x, y);
+		if (!s || ++p.age > settings.maxAge || x < e[0] || x > e[2] || y < e[1] || y > e[3]) { spawn(p); continue; }
+		p.head = (p.head + 1) % TRAIL;
+		p.xs[p.head] = x + s.u * k;
+		p.ys[p.head] = y + s.v * k;
+		p.n = Math.min(TRAIL, p.n + 1);
+		p.speed = Math.hypot(s.u, s.v);
+	}
+}
+
+function draw() {
+	if (!vp || !field) return;
+	const m = vp.matrix, r = vp.dpr;
+	const a = r * m[0], b = r * m[1], c = r * m[2], d = r * m[3], tx = r * m[4], ty = r * m[5];
+	ctx.setTransform(1, 0, 0, 1, 0, 0);
+	ctx.clearRect(0, 0, canvas.width, canvas.height);
+	ctx.lineWidth = settings.lineWidth * r;
+	ctx.lineCap = 'round';
+	// one path per (colour, alpha level): few draw calls, newest segments most opaque
+	for (let level = 0; level < ALPHA_STEPS; level++) {
+		ctx.globalAlpha = (level + 1) / ALPHA_STEPS;
+		for (let col = 0; col < PALETTE.length; col++) {
+			ctx.beginPath();
+			let any = false;
+			for (const p of particles) {
+				if (p.n < 2 || Math.min(PALETTE.length - 1, Math.floor(p.speed / MAX_SPEED * PALETTE.length)) !== col) continue;
+				// segments of this particle that belong to the current alpha level
+				for (let s = 0; s < p.n - 1; s++) {
+					const age = p.n - 2 - s; // 0 = newest segment
+					if (ALPHA_STEPS - 1 - Math.floor(age * ALPHA_STEPS / (TRAIL - 1)) !== level) continue;
+					const i0 = (p.head - age - 1 + TRAIL) % TRAIL, i1 = (p.head - age + TRAIL) % TRAIL;
+					const x0 = p.xs[i0], y0 = p.ys[i0], x1 = p.xs[i1], y1 = p.ys[i1];
+					ctx.moveTo(a * x0 + c * y0 + tx, b * x0 + d * y0 + ty);
+					ctx.lineTo(a * x1 + c * y1 + tx, b * x1 + d * y1 + ty);
+					any = true;
+				}
+			}
+			if (any) { ctx.strokeStyle = PALETTE[col]; ctx.stroke(); }
+		}
+	}
+	ctx.globalAlpha = 1;
+}
+
+(function loop() {
+	if (vp && field) { advect(); draw(); }
+	requestAnimationFrame(loop);
+})();
+
+document.addEventListener('mousemove', ev => {
+	if (!vp) return;
+	const p = gvw.pixelToScene(ev.clientX, ev.clientY);
+	const s = sample(p[0], p[1]);
+	gvw.emit('probe', s);
+});
+
+gvw.ready();
+</script>
+</body>
+</html>

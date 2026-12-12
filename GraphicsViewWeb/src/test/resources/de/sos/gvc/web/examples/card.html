@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<!-- Info card attached to a native vessel item (WebPanelItem, constant screen size).
+     Java -> JS: bridge.setState("vessel", {name, speed, history: [...]}) -->
+<html><head><meta charset="utf-8"><style>
+	html, body { margin: 0; background: transparent; font: 12px/1.3 system-ui, sans-serif; }
+	.card { position: absolute; left: 2px; top: 2px; right: 2px; bottom: 2px; box-sizing: border-box; padding: 6px 8px;
+		background: rgba(255,255,255,0.92); border: 1px solid #456; border-radius: 6px; box-shadow: 0 1px 4px rgba(0,0,0,.3); }
+	.name { font-weight: 700; color: #123; }
+	.speed { float: right; color: #c33; font-weight: 600; }
+	svg { display: block; margin-top: 3px; }
+</style></head>
+<body><div class="card"><span class="name" id="n">-</span><span class="speed" id="s"></span>
+<svg id="g" width="160" height="28"><polyline id="l" fill="none" stroke="#2a6fdb" stroke-width="1.5"/></svg></div>
+<script>
+gvw.on('vessel', v => {
+	document.getElementById('n').textContent = v.name;
+	document.getElementById('s').textContent = v.speed.toFixed(1) + ' kn';
+	const h = v.history, max = Math.max(1, ...h);
+	document.getElementById('l').setAttribute('points', h.map((y, i) => (i * 160 / Math.max(1, h.length - 1)).toFixed(1) + ',' + (26 - y / max * 24).toFixed(1)).join(' '));
+});
+gvw.ready();
+</script></body></html>

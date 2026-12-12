@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<!--
+  deck.gl layers (arcs + scatter plot) above native GraphicsView content.
+  Java -> JS : bridge.setState("data", {points: [[lon, lat, value], ...], arcs: [[lon0, lat0, lon1, lat1], ...]})
+  JS -> Java : "pick" {index, value} of the object under the mouse (deck.gl picking)
+-->
+<html>
+<head>
+<meta charset="utf-8">
+<script src="https://cdn.jsdelivr.net/npm/deck.gl@9/dist.min.js"></script>
+<style>html, body { margin: 0; height: 100%; overflow: hidden; background: transparent; }</style>
+</head>
+<body>
+<script src="/gvw/adapters.js"></script>
+<script>
+const deckgl = new deck.Deck({ parent: document.body, initialViewState: { longitude: 0, latitude: 0, zoom: 1 }, controller: false,
+	onHover: info => gvw.emit('pick', info.object && info.layer.id === 'points' ? { index: info.index, value: info.object[2] } : null),
+	getCursor: ({ isHovering }) => { gvw.setCursor(isHovering ? 'pointer' : 'default'); return 'default'; } });
+gvw.adapters.deck(deckgl);
+gvw.on('data', d => deckgl.setProps({ layers: [
+	new deck.ArcLayer({ id: 'arcs', data: d.arcs, getSourcePosition: a => [a[0], a[1]], getTargetPosition: a => [a[2], a[3]],
+		getSourceColor: [0, 128, 255], getTargetColor: [255, 0, 128], getWidth: 2, getHeight: 0 }),
+	new deck.ScatterplotLayer({ id: 'points', data: d.points, getPosition: p => [p[0], p[1]], radiusUnits: 'pixels',
+		getRadius: p => 3 + p[2] * 6, getFillColor: p => [255, 200 - p[2] * 200, 0, 200], pickable: true,
+		stroked: true, getLineColor: [80, 40, 0], lineWidthUnits: 'pixels', getLineWidth: 1 })
+] }));
+gvw.ready();
+</script>
+</body>
+</html>

@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<!-- Interactive dashboard panel (WebPanelItem, InteractionMode.FULL).
+     Java -> JS: bridge.setState("fleet", [{name, speed}, ...])
+     JS -> Java: await gvw.call("setSpeed", index, knots)  /  gvw.call("focus", index) -->
+<html><head><meta charset="utf-8"><style>
+	html, body { margin: 0; background: transparent; font: 13px system-ui, sans-serif; }
+	.panel { position: absolute; inset: 0; background: rgba(20,30,45,0.88); color: #eef; border-radius: 10px; padding: 10px 14px; box-sizing: border-box; }
+	h3 { margin: 0 0 8px; font-size: 14px; letter-spacing: .5px; }
+	.row { display: grid; grid-template-columns: 90px 1fr 52px 48px; gap: 8px; align-items: center; margin: 6px 0; }
+	input[type=range] { width: 100%; }
+	button { background: #2a6fdb; color: white; border: 0; border-radius: 4px; padding: 3px 6px; cursor: pointer; }
+	button:hover { background: #4b8bf0; }
+	.bar { height: 8px; background: linear-gradient(90deg, #2ec4b6, #ff9f1c); border-radius: 4px; }
+</style></head>
+<body><div class="panel"><h3>FLEET CONTROL (web panel)</h3><div id="rows"></div></div>
+<script>
+const rows = document.getElementById('rows');
+let built = false;
+gvw.on('fleet', fleet => {
+	if (!built) {
+		rows.innerHTML = fleet.map((v, i) => `<div class="row"><span>${v.name}</span>
+			<input type="range" min="0" max="30" step="0.5" value="${v.speed}" data-i="${i}">
+			<span id="v${i}">${v.speed.toFixed(1)}</span><button data-f="${i}">focus</button></div>`).join('');
+		rows.querySelectorAll('input').forEach(el => el.addEventListener('input', e =>
+			gvw.call('setSpeed', +e.target.dataset.i, +e.target.value)));
+		rows.querySelectorAll('button').forEach(el => el.addEventListener('click', e => gvw.call('focus', +e.target.dataset.f)));
+		built = true;
+	}
+	fleet.forEach((v, i) => document.getElementById('v' + i).textContent = v.speed.toFixed(1));
+});
+gvw.ready();
+</script></body></html>

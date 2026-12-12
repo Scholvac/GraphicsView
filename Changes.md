@@ -4,6 +4,7 @@ Changes
 Version 2.2.0
 ------------------------
 - [new cache chain (package: `de.sos.gv.geo.tiles.chain`)](./doc/TileCache_HowTo.md)
+- [new optional plugin GraphicsViewWeb](./GraphicsViewWeb/README.md): web based visualizations (HTML, Canvas, WebGL, MapLibre, OpenLayers, deck.gl) as items of a GraphicsView scene, rendered by a headless Chromium. Requires Java 21; the module is only built on JDK 21+ (profile `web`)
 
 Version 2.1.0
 -------------------------

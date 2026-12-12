@@ -66,6 +66,21 @@ verify:jdk8:
   image: $MAVEN_IMAGE_JDK8
   <<: *verify
 
+# Verify the optional GraphicsViewWeb plugin (Java 21, needs a Chromium for the browser tests)
+verify:jdk21-web:
+  image: $MAVEN_IMAGE_JDK21
+  stage: test
+  script:
+    - apk add --no-cache chromium font-noto   # found through the PATH (ChromiumLocator)
+    - 'mvn $MAVEN_CLI_OPTS install -pl GraphicsViewWeb -am -DskipTests'
+    - 'mvn $MAVEN_CLI_OPTS org.jacoco:jacoco-maven-plugin:prepare-agent verify jacoco:report -pl GraphicsViewWeb'
+  artifacts:
+    when: always
+    reports:
+      junit:
+        - "GraphicsViewWeb/target/surefire-reports/TEST-*.xml"
+    paths:
+      - "GraphicsViewWeb/target/"
 
 # Deploy with JDK 8
 deploy:jdk8.tag:

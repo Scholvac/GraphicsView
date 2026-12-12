@@ -1,0 +1,69 @@
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+	xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+	xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+	<modelVersion>4.0.0</modelVersion>
+	<parent>
+		<groupId>io.gitlab.scholvac</groupId>
+		<artifactId>GraphicsView</artifactId>
+		<version>2.2.0-SNAPSHOT</version>
+	</parent>
+	<artifactId>GraphicsViewWeb</artifactId>
+
+	<name>GraphicsViewWeb</name>
+	<description>Optional plugin: web based visualizations (HTML, Canvas, WebGL, MapLibre, OpenLayers, deck.gl, ...) as items of a
+		GraphicsView scene, rendered by a headless Chromium</description>
+
+	<properties>
+		<!-- the plugin requires Java 21 (java.net.http WebSocket, records); the rest of the project stays on Java 8 -->
+		<maven.compiler.source>21</maven.compiler.source>
+		<maven.compiler.target>21</maven.compiler.target>
+		<maven.compiler.release>21</maven.compiler.release>
+	</properties>
+
+	<dependencies>
+		<dependency>
+			<groupId>io.gitlab.scholvac</groupId>
+			<artifactId>GraphicsViewCore</artifactId>
+			<version>2.2.0-SNAPSHOT</version>
+		</dependency>
+
+		<!-- tests and examples only -->
+		<dependency>
+			<groupId>io.gitlab.scholvac</groupId>
+			<artifactId>GeoGraphicsView</artifactId>
+			<version>2.2.0-SNAPSHOT</version>
+			<scope>test</scope>
+		</dependency>
+		<dependency>
+			<groupId>io.gitlab.scholvac</groupId>
+			<artifactId>GraphicsViewTests</artifactId>
+			<version>2.2.0-SNAPSHOT</version>
+			<scope>test</scope>
+		</dependency>
+		<!-- WindOverlayExampleGL; also provides the slf4j binding (log4j) for tests and examples -->
+		<dependency>
+			<groupId>io.gitlab.scholvac</groupId>
+			<artifactId>GraphicsViewGL</artifactId>
+			<version>2.2.0-SNAPSHOT</version>
+			<scope>test</scope>
+		</dependency>
+	</dependencies>
+
+	<build>
+		<plugins>
+			<plugin>
+				<groupId>org.apache.maven.plugins</groupId>
+				<artifactId>maven-surefire-plugin</artifactId>
+				<version>3.0.0</version>
+				<configuration>
+					<excludes>
+						<exclude>**/*Performance*Test.java</exclude>
+					</excludes>
+					<systemPropertyVariables>
+						<java.awt.headless>true</java.awt.headless>
+					</systemPropertyVariables>
+				</configuration>
+			</plugin>
+		</plugins>
+	</build>
+</project>
